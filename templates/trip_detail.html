@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+{% block title %}Trip #{{ trip.id }} – Details{% endblock %}
+{% block page_title %}{{ trip.start_location }} → {{ trip.destination }}{% endblock %}
+{% block page_subtitle %}
+  {{ trip.trip_date }} · {{ vehicle.registration_number if vehicle else trip.vehicle_id }} ({{ vehicle.make if vehicle else '' }} {{ vehicle.model if vehicle else '' }}) · {{ trip.category }}
+{% endblock %}
+
+{% block header_actions %}
+<div style="display:flex;gap:8px;flex-wrap:wrap;">
+  <a href="{{ url_for('trips.edit_trip', trip_id=trip.id) }}" class="btn btn-secondary btn-sm">✏️ Edit</a>
+  <button type="button" class="btn btn-danger btn-sm"
+    onclick="openDeleteModal('del-detail-trip', 'trip #{{ trip.id }} on {{ trip.trip_date }}')">
+    Delete
+  </button>
+  <form id="del-detail-trip" action="{{ url_for('trips.delete_trip', trip_id=trip.id) }}" method="POST" style="display:none;"></form>
+  <a href="{{ url_for('trips.trip_history') }}" class="btn btn-secondary btn-sm">← History</a>
+</div>
+{% endblock %}
+
+{% block content %}
+
+<!-- ── Top Summary Cards ─────────────────────────────────────────────── -->
+<div class="metrics-grid" style="grid-template-columns:repeat(auto-fit,minmax(185px,1fr));margin-bottom:20px;">
+  <div class="metric-card teal">
+    <span class="metric-icon">📏</span>
+    <div class="metric-value" style="font-size:24px;">{{ trip.distance_km }} km</div>
+    <div class="metric-label">Odometer Distance</div>
+  </div>
+
+  <div class="metric-card">
+    <span class="metric-icon">⏱️</span>
+    <div class="metric-value" style="font-size:24px;">{{ trip.duration_formatted or '—' }}</div>
+    <div class="metric-label">Trip Duration</div>
+  </div>
+
+  <div class="metric-card">
+    <span class="metric-icon">⛽</span>
+    <div class="metric-value" style="font-size:22px;color:var(--teal);">
+      {% if trip.effective_fuel_consumed is not none %}
+        {{ trip.effective_fuel_consumed }} {{ trip.fuel_unit }}
+      {% else %}
+        Unavailable
+      {% endif %}
+    </div>
+    <div class="metric-label">
+      {{ trip.fuel_data_source }} {% if trip.fuel_type == 'Electric' %}Energy{% else %}Fuel{% endif %} Consumed
+    </div>
+  </div>
+
+  <div class="metric-card attention">
+    <span class="metric-icon">💸</span>
+    <div class="metric-value" style="font-size:22px;">
+      {% if trip.total_trip_cost is not none %}{{ trip.total_trip_cost | inr }}{% else %}Unavailable{% endif %}
+    </div>
+    <div class="metric-label">
+      Total Trip Cost {% if trip.cost_per_km is not none %}(₹{{ trip.cost_per_km }}/km){% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="grid-2" style="align-items:start;">
+  <!-- ── Trip Summary Card ──────────────────────────────────────────── -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">📋 Trip Details &amp; Odometer Log</div>
+      <span class="badge badge-info">{{ trip.category }}</span>
+    </div>
+
+    <div class="factor-row">
+      <span class="factor-label">Vehicle</span>
+      <span class="factor-value">
+        <a href="{{ url_for('vehicles.vehicle_detail', vehicle_id=trip.vehicle_id) }}" style="color:var(--teal);text-decoration:none;">
+          {{ vehicle.registration_number if vehicle else trip.vehicle_id }} ({{ vehicle.make }} {{ vehicle.model }})
+        </a>
+      </span>
+    </div>
+    <div class="factor-row">
+      <span class="factor-label">Trip Date</span>
+      <span class="factor-value">{{ trip.trip_date }}</span>
+    </div>
+    <div class="factor-row">
+      <span class="factor-label">Start → End Time</span>
+      <span class="factor-value">
+        {% if trip.start_time and trip.end_time %}
+          {{ trip.start_time.strftime('%H:%M') }} → {{ trip.end_time.strftime('%H:%M') }} ({{ trip.duration_formatted }})
+        {% else %}
+          Not recorded
+        {% endif %}
+      </span>
+    </div>
+    <div class="factor-row">
+      <span class="factor-label">Odometer Range</span>
+      <span class="factor-value">
+        {{ '{:,.1f}'.format(trip.start_odometer) }} → {{ '{:,.1f}'.format(trip.end_odometer) }} km
+      </span>
+    </div>
+    <div class="factor-row">
+      <span class="factor-label">Calculated Distance</span>
+      <span class="factor-value" style="color:var(--teal);">{{ trip.distance_km }} km</span>
+    </div>
+    <div class="factor-row">
+      <span class="factor-label">Purpose</span>
+      <span class="factor-value" style="font-family:Inter,sans-serif;">{{ trip.purpose or '—' }}</span>
+    </div>
+    <div class="factor-row">
+      <span class="factor-label">Notes</span>
+      <span class="factor-value" style="font-family:Inter,sans-serif;">{{ trip.notes or '—' }}</span>
+    </div>
+  </div>
+
+  <!-- ── Fuel & Cost Calculation Breakdown ──────────────────────────── -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">⛽ Fuel &amp; Cost Breakdown ({{ trip.fuel_type or vehicle.fuel_type }})</div>
+      <span class="badge {% if trip.fuel_data_source == 'Actual' %}badge-healthy{% elif trip.fuel_data_source == 'Estimated' %}badge-attention{% else %}badge-muted{% endif %}">
+        {{ trip.fuel_data_source }}
+      </span>
+    </div>
+
+    <div class="factor-row">
+      <span class="factor-label">Fuel / Energy Consumed</span>
+      <span class="factor-value" style="color:var(--teal);">
+        {% if trip.effective_fuel_consumed is not none %}
+          {{ trip.effective_fuel_consumed }} {{ trip.fuel_unit }} ({{ trip.fuel_data_source }})
+        {% else %}
+          Unavailable
+        {% endif %}
+      </span>
+    </div>
+    <div class="factor-row">
+      <span class="factor-label">Fuel Expense</span>
+      <span class="factor-value">
+        {% if trip.effective_fuel_cost is not none %}
+          {{ trip.effective_fuel_cost | inr }} ({{ trip.fuel_data_source }})
+        {% else %}
+          Unavailable
+        {% endif %}
+      </span>
+    </div>
+    <div class="factor-row">
+      <span class="factor-label">Other Trip Expenses</span>
+      <span class="factor-value">{{ trip.other_expenses_total | inr if trip.other_expenses_total > 0 else '₹0' }}</span>
+    </div>
+    <div class="factor-row">
+      <span class="factor-label">Total Trip Cost</span>
+      <span class="factor-value" style="color:var(--attention);">
+        {% if trip.total_trip_cost is not none %}{{ trip.total_trip_cost | inr }}{% else %}Unavailable{% endif %}
+      </span>
+    </div>
+    <div class="factor-row">
+      <span class="factor-label">Cost per Kilometre</span>
+      <span class="factor-value">
+        {% if trip.cost_per_km is not none %}₹{{ trip.cost_per_km }}/km{% else %}Unavailable{% endif %}
+      </span>
+    </div>
+
+    <div class="disclaimer" style="margin-top:14px;">
+      <strong>Calculation Basis:</strong> {{ trip.fuel_calculation_method or live_fuel_details.fuel_calculation_method }}
+    </div>
+  </div>
+</div>
+
+<!-- ── Other Trip Expenses (Toll, Parking, Food, Other) ───────────────── -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">💸 Other Trip Expenses (Toll, Parking, Food, Other)</div>
+    <div style="font-size:14px;font-weight:700;color:var(--teal);">
+      Other Expenses Total: {{ trip.other_expenses_total | inr }}
+    </div>
+  </div>
+
+  {% if trip_expenses %}
+  <div class="table-wrap" style="margin-bottom:18px;">
+    <table>
+      <thead><tr>
+        <th>Date</th><th>Category</th><th>Amount</th><th>Description</th><th>Expenses Sync</th><th></th>
+      </tr></thead>
+      <tbody>
+        {% for te in trip_expenses %}
+        <tr>
+          <td>{{ te.expense_date }}</td>
+          <td><span class="badge badge-info">{{ te.category }}</span></td>
+          <td style="font-weight:700;color:var(--attention);">{{ te.amount | inr }}</td>
+          <td>{{ te.description or '—' }}</td>
+          <td><span class="badge badge-healthy" style="font-size:10px;">Synced Once (#{{ te.expense_record_id or te.id }})</span></td>
+          <td>
+            <form method="POST" action="{{ url_for('trips.delete_trip_expense', trip_id=trip.id, expense_id=te.id) }}" style="display:inline;">
+              <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-sm text-muted" style="margin-bottom:16px;">No tolls, parking, food, or other trip expenses logged for this trip yet.</p>
+  {% endif %}
+
+  <form method="POST" action="{{ url_for('trips.add_trip_expense', trip_id=trip.id) }}"
+        style="display:grid;grid-template-columns:180px 150px 1fr auto;gap:10px;align-items:end;">
+    <div class="form-group">
+      <label for="te-cat">Category</label>
+      <select id="te-cat" name="category" required>
+        {% for c in expense_categories %}
+        <option value="{{ c }}">{{ c }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group">
+      <label for="te-amt">Amount (₹)</label>
+      <input type="number" id="te-amt" name="amount" min="0.01" step="0.01" placeholder="e.g. 165" required />
+    </div>
+    <div class="form-group">
+      <label for="te-desc">Description</label>
+      <input type="text" id="te-desc" name="description" placeholder="e.g. Expressway Toll / Food stop" />
+    </div>
+    <button type="submit" class="btn btn-primary btn-sm">＋ Add Expense</button>
+  </form>
+</div>
+
+{% endblock %}

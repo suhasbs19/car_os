@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}Trip History{% endblock %}
+{% block page_title %}Trip History{% endblock %}
+{% block page_subtitle %}Filterable log of manual odometer trips, costs, and vehicle-wise history{% endblock %}
+
+{% block header_actions %}
+<div style="display:flex;gap:8px;flex-wrap:wrap;">
+  <a href="{{ url_for('trips.add_trip') }}" class="btn btn-primary btn-sm">＋ Log Trip</a>
+  <a href="{{ url_for('trips.dashboard') }}" class="btn btn-secondary btn-sm">📊 Dashboard</a>
+</div>
+{% endblock %}
+
+{% block content %}
+
+<!-- Filters Bar -->
+<form method="GET" action="{{ url_for('trips.trip_history') }}">
+  <div class="filters-bar">
+    <div class="form-group">
+      <label for="hist-veh">Vehicle</label>
+      <select id="hist-veh" name="vehicle_id">
+        <option value="">All Vehicles</option>
+        {% for v in vehicles %}
+        <option value="{{ v.id }}" {% if vehicle_id == v.id %}selected{% endif %}>
+          {{ v.registration_number }} – {{ v.make }} {{ v.model }}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label for="hist-from">From Date</label>
+      <input type="date" id="hist-from" name="date_from" value="{{ date_from }}" />
+    </div>
+
+    <div class="form-group">
+      <label for="hist-to">To Date</label>
+      <input type="date" id="hist-to" name="date_to" value="{{ date_to }}" />
+    </div>
+
+    <div class="form-group">
+      <label for="hist-cat">Category</label>
+      <select id="hist-cat" name="category">
+        <option value="">All Categories</option>
+        {% for c in categories %}
+        <option value="{{ c }}" {% if category_filter == c %}selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div style="display:flex;gap:8px;align-items:flex-end;">
+      <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+      <a href="{{ url_for('trips.trip_history') }}" class="btn btn-secondary btn-sm">Clear</a>
+    </div>
+  </div>
+</form>
+
+<!-- Filtered Totals Strip -->
+<div class="metrics-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:20px;">
+  <div class="metric-card teal">
+    <div class="metric-value" style="font-size:22px;">{{ summary.total_trips }}</div>
+    <div class="metric-label">Matching Trips</div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-value" style="font-size:22px;color:var(--teal);">{{ summary.total_distance_km }} km</div>
+    <div class="metric-label">Filtered Distance</div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-value" style="font-size:22px;">{{ summary.total_fuel_cost | inr }}</div>
+    <div class="metric-label">Fuel Cost</div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-value" style="font-size:22px;">{{ summary.total_other_expenses | inr }}</div>
+    <div class="metric-label">Other Expenses</div>
+  </div>
+  <div class="metric-card attention">
+    <div class="metric-value" style="font-size:22px;">{{ summary.total_trip_cost | inr }}</div>
+    <div class="metric-label">Total Trip Cost</div>
+  </div>
+</div>
+
+<!-- Trip History Table -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">📜 Recorded Trips
+      <span class="badge badge-teal" style="margin-left:8px;">{{ trips | length }}</span>
+    </div>
+  </div>
+
+  {% if trips %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Vehicle</th>
+          <th>Starting Location</th>
+          <th>Destination</th>
+          <th>Distance</th>
+          <th>Duration</th>
+          <th>Category</th>
+          <th>Fuel Cost</th>
+          <th>Other Exp.</th>
+          <th>Total Cost</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in trips %}
+        <tr>
+          <td>{{ t.trip_date }}</td>
+          <td>
+            <a href="{{ url_for('vehicles.vehicle_detail', vehicle_id=t.vehicle_id) }}" style="color:var(--teal);text-decoration:none;font-weight:600;">
+              {{ t.vehicle.registration_number if t.vehicle else t.vehicle_id }}
+            </a>
+          </td>
+          <td>{{ t.start_location }}</td>
+          <td class="primary">{{ t.destination }}</td>
+          <td>
+            <strong>{{ t.distance_km }} km</strong>
+            <div class="text-xs text-muted">{{ '{:,.0f}'.format(t.start_odometer) }} → {{ '{:,.0f}'.format(t.end_odometer) }}</div>
+          </td>
+          <td class="text-sm">{{ t.duration_formatted or '—' }}</td>
+          <td><span class="badge badge-info">{{ t.category }}</span></td>
+          <td class="text-sm">
+            {% if t.effective_fuel_cost is not none %}
+              {{ t.effective_fuel_cost | inr }}
+              <div class="text-xs text-muted">{{ t.fuel_data_source }}</div>
+            {% else %}
+              <span class="text-muted">Unavailable</span>
+            {% endif %}
+          </td>
+          <td class="text-sm">{{ t.other_expenses_total | inr if t.other_expenses_total > 0 else '₹0' }}</td>
+          <td>
+            {% if t.total_trip_cost is not none %}
+              <strong style="color:var(--attention);">{{ t.total_trip_cost | inr }}</strong>
+              {% if t.cost_per_km is not none %}
+              <div class="text-xs text-muted">₹{{ t.cost_per_km }}/km</div>
+              {% endif %}
+            {% else %}
+              <span class="text-muted">Unavailable</span>
+            {% endif %}
+          </td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:nowrap;">
+              <a href="{{ url_for('trips.trip_detail', trip_id=t.id) }}" class="btn btn-secondary btn-sm">View</a>
+              <a href="{{ url_for('trips.edit_trip', trip_id=t.id) }}" class="btn btn-secondary btn-sm">Edit</a>
+              <button type="button" class="btn btn-danger btn-sm"
+                onclick="openDeleteModal('del-trip-{{ t.id }}', 'trip on {{ t.trip_date }} ({{ t.start_location }} → {{ t.destination }})')">
+                Del
+              </button>
+              <form id="del-trip-{{ t.id }}" action="{{ url_for('trips.delete_trip', trip_id=t.id) }}" method="POST" style="display:none;"></form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-icon">📜</div>
+    <h3>No trips match your filters</h3>
+    <p>Try clearing filters or log a new odometer trip.</p>
+    <a href="{{ url_for('trips.add_trip') }}" class="btn btn-primary">＋ Log Trip</a>
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}

@@ -26,11 +26,13 @@ def create_app(config_name: str = "default") -> Flask:
     from routes.maintenance_routes import maintenance_bp
     from routes.fuel_routes import fuel_bp
     from routes.analytics_routes import analytics_bp
+    from routes.trip_routes import trip_bp
 
     app.register_blueprint(vehicle_bp)
     app.register_blueprint(maintenance_bp)
     app.register_blueprint(fuel_bp)
     app.register_blueprint(analytics_bp)
+    app.register_blueprint(trip_bp)
 
     # Create tables & apply non-destructive SQLite migrations
     with app.app_context():

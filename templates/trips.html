@@ -1,0 +1,314 @@
+{% extends "base.html" %}
+{% block title %}Trips &amp; Odometer Analytics{% endblock %}
+{% block page_title %}Trip Management{% endblock %}
+{% block page_subtitle %}Manual odometer-based trip logs, fuel &amp; expense integration, and monthly travel analytics{% endblock %}
+
+{% block header_actions %}
+<div style="display:flex;gap:8px;flex-wrap:wrap;">
+  <a href="{{ url_for('trips.add_trip') }}" class="btn btn-primary btn-sm">＋ Log Trip</a>
+  <a href="{{ url_for('trips.trip_history') }}" class="btn btn-secondary btn-sm">📜 Trip History</a>
+</div>
+{% endblock %}
+
+{% block content %}
+
+<!-- Vehicle Filter -->
+<form method="GET" action="{{ url_for('trips.dashboard') }}">
+  <div class="filters-bar">
+    <div class="form-group" style="min-width:260px;">
+      <label for="trip-veh-filter">Filter by Vehicle</label>
+      <select id="trip-veh-filter" name="vehicle_id">
+        <option value="">All Fleet Vehicles</option>
+        {% for v in vehicles %}
+        <option value="{{ v.id }}" {% if vehicle_id == v.id %}selected{% endif %}>
+          {{ v.registration_number }} – {{ v.make }} {{ v.model }} ({{ v.fuel_type }})
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="display:flex;gap:8px;align-items:flex-end;">
+      <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+      <a href="{{ url_for('trips.dashboard') }}" class="btn btn-secondary btn-sm">Reset</a>
+    </div>
+  </div>
+</form>
+
+<!-- ── Summary Metric Cards ──────────────────────────────────────────── -->
+<div class="metrics-grid" style="grid-template-columns:repeat(auto-fit,minmax(195px,1fr));margin-bottom:20px;">
+  <div class="metric-card teal">
+    <span class="metric-icon">🗺️</span>
+    <div class="metric-value">{{ analytics.total_trips }}</div>
+    <div class="metric-label">Total Trips Logged</div>
+    <div class="text-xs text-muted" style="margin-top:6px;">
+      Avg Distance: {{ analytics.average_distance_km }} km / trip
+    </div>
+  </div>
+
+  <div class="metric-card">
+    <span class="metric-icon">📏</span>
+    <div class="metric-value" style="color:var(--teal);">{{ analytics.total_distance_km }} km</div>
+    <div class="metric-label">Total Distance Travelled</div>
+    <div class="text-xs text-muted" style="margin-top:6px;">
+      Odometer-verified distance
+    </div>
+  </div>
+
+  <div class="metric-card attention">
+    <span class="metric-icon">💸</span>
+    <div class="metric-value">{{ analytics.total_trip_cost | inr }}</div>
+    <div class="metric-label">Total Trip Expenses</div>
+    <div class="text-xs text-muted" style="margin-top:6px;">
+      Fuel: {{ analytics.total_fuel_cost | inr }} · Other: {{ analytics.total_other_expenses | inr }}
+    </div>
+  </div>
+
+  <div class="metric-card">
+    <span class="metric-icon">📍</span>
+    <div class="metric-value">
+      {% if analytics.avg_cost_per_km is not none %}₹{{ analytics.avg_cost_per_km }}/km{% else %}N/A{% endif %}
+    </div>
+    <div class="metric-label">Avg Trip Cost per km</div>
+    <div class="text-xs text-muted" style="margin-top:6px;">
+      {% if analytics.most_used_vehicle %}
+        Most Used: {{ analytics.most_used_vehicle.registration_number }} ({{ analytics.most_used_vehicle.distance_km }} km)
+      {% else %}
+        Most Used: —
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- ── Segregated Fuel / Energy Consumption by Powertrain ─────────────── -->
+{% if analytics.segregated_fuel %}
+<div class="card" style="margin-bottom:20px;">
+  <div class="card-header">
+    <div class="card-title">⛽ Trip Fuel &amp; Energy Consumption (Unit-Segregated)</div>
+    <span class="badge badge-info">Actual vs Estimated Separated</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:12px;">
+    {% for ft, item in analytics.segregated_fuel.items() %}
+    <div style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px 18px;min-width:220px;flex:1;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <span class="badge badge-teal">{{ ft }}</span>
+        <span class="text-xs text-muted">{{ item.trips }} trip(s)</span>
+      </div>
+      <div style="font-size:20px;font-weight:700;color:var(--text-primary);">{{ item.quantity }} {{ item.unit }}</div>
+      <div class="text-xs text-muted" style="margin-top:2px;">
+        Actual: {{ item.actual_qty }} {{ item.unit }} · Est.: {{ item.estimated_qty }} {{ item.unit }}
+      </div>
+      <div class="text-sm" style="color:var(--attention);margin-top:4px;">Fuel Expense: {{ item.cost | inr }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="disclaimer" style="margin-top:12px;">
+    <strong>ℹ️ Fuel Attribution Method:</strong> Petrol/Diesel/Hybrid are accounted in <strong>Litres (L)</strong>, CNG in <strong>Kilograms (kg)</strong>, and Electric in <strong>kWh</strong>. When actual trip-level consumption is not entered, estimates are computed from the vehicle's recorded Fuel &amp; Energy efficiency. Actual Fuel &amp; Energy fill-ups remain separate from Fleet TCO to avoid double-counting.
+  </div>
+</div>
+{% endif %}
+
+<!-- ── Monthly Analytics & Charts ─────────────────────────────────────── -->
+<div class="grid-2" style="margin-bottom:20px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-header">
+      <div class="card-title">📈 Monthly Distance &amp; Trip Count</div>
+      <span class="text-xs text-muted">Distance (km) &amp; trip count</span>
+    </div>
+    <div class="chart-container">
+      <canvas id="tripMonthlyChart"></canvas>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-header">
+      <div class="card-title">💸 Monthly Trip Expenses (Fuel vs Other)</div>
+      <span class="text-xs text-muted">Fuel cost + Tolls, Parking, Food &amp; Other</span>
+    </div>
+    <div class="chart-container">
+      <canvas id="tripMonthlyExpenseChart"></canvas>
+    </div>
+  </div>
+</div>
+
+<div class="grid-2" style="margin-bottom:20px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-header">
+      <div class="card-title">🚘 Vehicle-Wise Distance Comparison</div>
+      <span class="text-xs text-muted">Kilometres per vehicle</span>
+    </div>
+    <div class="chart-container">
+      <canvas id="tripVehicleChart"></canvas>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-header">
+      <div class="card-title">🏷️ Personal vs Business vs Rental</div>
+      <span class="text-xs text-muted">Distance &amp; cost split</span>
+    </div>
+    <div class="chart-container-sm" style="margin-bottom:14px;">
+      <canvas id="tripCategoryChart"></canvas>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Category</th><th>Trips</th><th>Distance</th><th>Fuel Cost</th><th>Other Exp.</th>
+        </tr></thead>
+        <tbody>
+          {% for cat, row in analytics.category_comparison.items() %}
+          <tr>
+            <td class="primary">{{ cat }}</td>
+            <td>{{ row.trip_count }}</td>
+            <td>{{ row.distance_km }} km</td>
+            <td>{{ row.fuel_cost | inr }}</td>
+            <td>{{ row.other_expenses | inr }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ── Monthly Trip Statistics Table ──────────────────────────────────── -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">📅 Monthly Trip Statistics</div>
+    <span class="text-xs text-muted">Monthly distance, fuel expenses, other expenses &amp; totals</span>
+  </div>
+  {% if analytics.monthly_stats %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>Month</th><th>Trips</th><th>Distance Travelled</th><th>Fuel Expenses</th><th>Other Expenses</th><th>Total Trip Cost</th>
+      </tr></thead>
+      <tbody>
+        {% for m in analytics.monthly_stats | reverse %}
+        <tr>
+          <td class="primary text-mono">{{ m.month }}</td>
+          <td>{{ m.trip_count }}</td>
+          <td style="color:var(--teal);font-weight:600;">{{ m.distance_km }} km</td>
+          <td>{{ m.fuel_cost | inr }}</td>
+          <td>{{ m.other_expenses | inr }}</td>
+          <td style="color:var(--attention);font-weight:600;">{{ m.total_cost | inr }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state" style="padding:36px 16px;">
+    <div class="empty-icon" style="font-size:36px;">📅</div>
+    <p>No monthly trip statistics yet.</p>
+  </div>
+  {% endif %}
+</div>
+
+<!-- ── Vehicle-Wise Summary Table ─────────────────────────────────────── -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">🚘 Vehicle-Wise Trip Summary</div>
+    {% if analytics.most_used_vehicle %}
+    <span class="badge badge-teal">Most Used: {{ analytics.most_used_vehicle.registration_number }}</span>
+    {% endif %}
+  </div>
+  {% if analytics.vehicle_summary %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>Vehicle</th><th>Trips</th><th>Total Distance</th><th>Avg Trip</th><th>Fuel Cost</th><th>Other Exp.</th><th>Total Cost</th><th>Avg Cost/km</th>
+      </tr></thead>
+      <tbody>
+        {% for row in analytics.vehicle_summary %}
+        <tr>
+          <td class="primary">
+            <a href="{{ url_for('trips.trip_history', vehicle_id=row.vehicle_id) }}" style="color:var(--teal);text-decoration:none;">
+              {{ row.label }}
+            </a>
+          </td>
+          <td>{{ row.trip_count }}</td>
+          <td style="font-weight:700;color:var(--teal);">{{ row.distance_km }} km</td>
+          <td>{{ row.avg_distance_km }} km</td>
+          <td>{{ row.fuel_cost | inr }}</td>
+          <td>{{ row.other_expenses | inr }}</td>
+          <td style="color:var(--attention);font-weight:600;">{{ row.total_cost | inr }}</td>
+          <td class="text-sm">{% if row.avg_cost_per_km is not none %}₹{{ row.avg_cost_per_km }}/km{% else %}—{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-muted text-sm">Add vehicles and log trips to see vehicle-wise distance comparisons.</p>
+  {% endif %}
+</div>
+
+<!-- ── Recent Trips ───────────────────────────────────────────────────── -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">🕒 Recent Trips</div>
+    <a href="{{ url_for('trips.trip_history') }}" class="btn btn-secondary btn-sm">View Full History →</a>
+  </div>
+  {% if recent_trips %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>Date</th><th>Vehicle</th><th>Route</th><th>Distance</th><th>Duration</th><th>Category</th><th>Total Cost</th><th>Cost/km</th><th></th>
+      </tr></thead>
+      <tbody>
+        {% for t in recent_trips %}
+        <tr>
+          <td>{{ t.trip_date }}</td>
+          <td>
+            <a href="{{ url_for('vehicles.vehicle_detail', vehicle_id=t.vehicle_id) }}" style="color:var(--teal);text-decoration:none;font-weight:600;">
+              {{ t.vehicle.registration_number if t.vehicle else t.vehicle_id }}
+            </a>
+          </td>
+          <td class="primary">{{ t.start_location }} → {{ t.destination }}</td>
+          <td><strong>{{ t.distance_km }} km</strong></td>
+          <td class="text-sm">{{ t.duration_formatted or '—' }}</td>
+          <td><span class="badge badge-info">{{ t.category }}</span></td>
+          <td style="color:var(--attention);font-weight:600;">
+            {% if t.total_trip_cost is not none %}{{ t.total_trip_cost | inr }}{% else %}N/A{% endif %}
+          </td>
+          <td class="text-sm">{% if t.cost_per_km is not none %}₹{{ t.cost_per_km }}/km{% else %}—{% endif %}</td>
+          <td>
+            <a href="{{ url_for('trips.trip_detail', trip_id=t.id) }}" class="btn btn-secondary btn-sm">Details</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-icon">🗺️</div>
+    <h3>No trips recorded yet</h3>
+    <p>Log a manual trip with starting/ending odometer readings, start/end times, and trip expenses.</p>
+    <a href="{{ url_for('trips.add_trip') }}" class="btn btn-primary">＋ Log First Trip</a>
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script id="tripMonthlyJson" type="application/json">{{ analytics.monthly_stats | tojson }}</script>
+<script id="tripCategoryJson" type="application/json">{{ analytics.category_comparison | tojson }}</script>
+<script id="tripVehicleJson" type="application/json">
+[
+  {% for row in analytics.vehicle_summary %}
+  {"registration_number": {{ row.registration_number | tojson }}, "distance_km": {{ row.distance_km }}, "trip_count": {{ row.trip_count }}}{% if not loop.last %},{% endif %}
+  {% endfor %}
+]
+</script>
+<script>
+  const monthlyStats = JSON.parse(document.getElementById('tripMonthlyJson').textContent);
+  const vehicleSummary = JSON.parse(document.getElementById('tripVehicleJson').textContent);
+  const categoryComparison = JSON.parse(document.getElementById('tripCategoryJson').textContent);
+
+  renderTripMonthlyChart('tripMonthlyChart', monthlyStats);
+  renderTripMonthlyExpenseChart('tripMonthlyExpenseChart', monthlyStats);
+  renderTripVehicleChart('tripVehicleChart', vehicleSummary);
+  renderTripCategoryChart('tripCategoryChart', categoryComparison);
+</script>
+{% endblock %}

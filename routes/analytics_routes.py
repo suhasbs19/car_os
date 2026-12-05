@@ -297,6 +297,11 @@ def delete_expense(expense_id):
     expense = ExpenseRecord.query.get_or_404(expense_id)
     vid = expense.vehicle_id
     try:
+        if expense.linked_trip_expense_id:
+            from models import TripExpense
+            linked_te = db.session.get(TripExpense, expense.linked_trip_expense_id)
+            if linked_te:
+                db.session.delete(linked_te)
         db.session.delete(expense)
         db.session.commit()
         flash("Expense deleted.", "success")
@@ -681,7 +686,10 @@ def reports():
         # Deduplication audit:
         # non_maint_expenses contains only standalone operational expenses (Insurance, Tolls, Tax, Accessories),
         # strictly excluding expense records that were auto-created from maintenance records.
-        non_maint_expenses = sum(e.amount for e in expenses if e.linked_maintenance_id is None)
+        non_maint_expenses = sum(
+            e.amount for e in expenses
+            if e.linked_maintenance_id is None and e.category not in ["Fuel", "Fuel & Energy", "Charging"]
+        )
         linked_maint_expenses = sum(e.amount for e in expenses if e.linked_maintenance_id is not None)
         gross_expenses = sum(e.amount for e in expenses)
         total_tco = total_maint_cost + total_fuel_cost + non_maint_expenses
@@ -720,7 +728,10 @@ def api_dashboard():
     total_resale = sum(v.estimated_resale_value or 0 for v in vehicles)
     all_expenses = ExpenseRecord.query.all()
     total_expenses = sum(e.amount for e in all_expenses)
-    non_maint_expenses = sum(e.amount for e in all_expenses if e.linked_maintenance_id is None)
+    non_maint_expenses = sum(
+        e.amount for e in all_expenses
+        if e.linked_maintenance_id is None and e.category not in ["Fuel", "Fuel & Energy", "Charging"]
+    )
     all_maint = MaintenanceRecord.query.all()
     total_maint_cost = sum(r.cost for r in all_maint)
     all_fuel = FuelRecord.query.all()
@@ -760,7 +771,10 @@ def api_reports():
         expenses = list(v.expense_records.all())
         total_maint_cost = sum(r.cost for r in maint)
         total_fuel_cost = sum(r.cost for r in fuel)
-        non_maint_expenses = sum(e.amount for e in expenses if e.linked_maintenance_id is None)
+        non_maint_expenses = sum(
+            e.amount for e in expenses
+            if e.linked_maintenance_id is None and e.category not in ["Fuel", "Fuel & Energy", "Charging"]
+        )
         linked_maint_expenses = sum(e.amount for e in expenses if e.linked_maintenance_id is not None)
         gross_expenses = sum(e.amount for e in expenses)
         total_tco = total_maint_cost + total_fuel_cost + non_maint_expenses

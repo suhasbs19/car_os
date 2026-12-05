@@ -45,6 +45,8 @@ from models import (
     DiagnosticRecord,
     OBDRecord,
     ValuationRecord,
+    Trip,
+    TripExpense,
 )
 from services.health_service import calculate_health_score
 from services.valuation_service import calculate_resale_value
@@ -52,6 +54,8 @@ from services.decision_service import generate_decision
 
 # Operational tables targeted for cleanup in strict FK-safe order
 OPERATIONAL_TABLES_CLEANUP_ORDER = [
+    "trip_expenses",
+    "trips",
     "valuation_records",
     "diagnostic_records",
     "obd_records",
@@ -925,6 +929,8 @@ def execute_reset_and_seeding(app, apply_changes: bool = False):
             deleted_counts = {}
             for table_name in OPERATIONAL_TABLES_CLEANUP_ORDER:
                 model_class = {
+                    "trip_expenses": TripExpense,
+                    "trips": Trip,
                     "valuation_records": ValuationRecord,
                     "diagnostic_records": DiagnosticRecord,
                     "obd_records": OBDRecord,

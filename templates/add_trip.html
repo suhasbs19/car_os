@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% block title %}Log Manual Trip{% endblock %}
+{% block page_title %}Log Manual Trip{% endblock %}
+{% block page_subtitle %}Record trip odometer readings, travel times, fuel data, and trip expenses{% endblock %}
+{% block header_actions %}
+<a href="{{ url_for('trips.dashboard') }}" class="btn btn-secondary btn-sm">← Back to Trips</a>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:860px;">
+  <div class="card-header">
+    <div class="card-title">📝 Manual Odometer Trip Entry</div>
+  </div>
+
+  <form method="POST" action="{{ url_for('trips.add_trip') }}" id="manual-trip-form" novalidate>
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="vehicle_id">Vehicle <span class="req">*</span></label>
+        <select id="vehicle_id" name="vehicle_id" required>
+          <option value="">Select vehicle…</option>
+          {% for v in vehicles %}
+          <option value="{{ v.id }}"
+                  data-odometer="{{ v.odometer_km }}"
+                  data-fuel="{{ v.fuel_type }}"
+                  {% if form_data.get('vehicle_id')|string == v.id|string %}selected{% endif %}>
+            {{ v.registration_number }} – {{ v.make }} {{ v.model }} ({{ v.fuel_type }}, {{ '{:,.0f}'.format(v.odometer_km) }} km)
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="trip_date">Trip Date <span class="req">*</span></label>
+        <input type="date" id="trip_date" name="trip_date"
+               value="{{ form_data.get('trip_date', today_iso) }}" required />
+      </div>
+
+      <div class="form-group">
+        <label for="start_location">Starting Location <span class="req">*</span></label>
+        <input type="text" id="start_location" name="start_location"
+               value="{{ form_data.get('start_location', '') }}"
+               placeholder="e.g. Bengaluru Indiranagar" required />
+      </div>
+
+      <div class="form-group">
+        <label for="destination">Destination <span class="req">*</span></label>
+        <input type="text" id="destination" name="destination"
+               value="{{ form_data.get('destination', '') }}"
+               placeholder="e.g. Mysuru Palace" required />
+      </div>
+
+      <div class="form-group">
+        <label for="start_odometer">Starting Odometer (km) <span class="req">*</span></label>
+        <input type="number" id="start_odometer" name="start_odometer" min="0" step="0.1"
+               value="{{ form_data.get('start_odometer', '') }}" required />
+      </div>
+
+      <div class="form-group">
+        <label for="end_odometer">Ending Odometer (km) <span class="req">*</span></label>
+        <input type="number" id="end_odometer" name="end_odometer" min="0" step="0.1"
+               value="{{ form_data.get('end_odometer', '') }}" required />
+      </div>
+
+      <div class="form-group">
+        <label for="start_time">Start Time (optional)</label>
+        <input type="time" id="start_time" name="start_time"
+               value="{{ form_data.get('start_time', '') }}" />
+      </div>
+
+      <div class="form-group">
+        <label for="end_time">End Time (optional)</label>
+        <input type="time" id="end_time" name="end_time"
+               value="{{ form_data.get('end_time', '') }}" />
+      </div>
+
+      <div class="form-group">
+        <label for="category">Trip Category <span class="req">*</span></label>
+        <select id="category" name="category" required>
+          {% for c in categories %}
+          <option value="{{ c }}" {% if form_data.get('category', 'Personal') == c %}selected{% endif %}>{{ c }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="purpose">Trip Purpose (optional)</label>
+        <input type="text" id="purpose" name="purpose"
+               value="{{ form_data.get('purpose', '') }}"
+               placeholder="e.g. Client visit, Airport drop, Weekend drive" />
+      </div>
+    </div>
+
+    <!-- Live Distance & Duration Preview -->
+    <div id="distance-preview-box" style="margin-top:16px;padding:12px 16px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div style="display:flex;gap:24px;flex-wrap:wrap;">
+        <div>
+          <span class="text-xs text-muted">Trip Distance:</span>
+          <strong id="distance-preview-val" style="margin-left:6px;color:var(--teal);font-size:15px;">—</strong>
+        </div>
+        <div>
+          <span class="text-xs text-muted">Trip Duration:</span>
+          <strong id="duration-preview-val" style="margin-left:6px;color:var(--text-primary);font-size:15px;">—</strong>
+        </div>
+      </div>
+      <span id="distance-preview-warn" class="text-xs" style="color:var(--critical);display:none;">
+        Ending odometer must be greater than or equal to starting odometer.
+      </span>
+    </div>
+
+    <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;color:var(--text-secondary);cursor:pointer;">
+      <input type="checkbox" name="sync_vehicle_odometer" style="width:auto;" />
+      <span>Update the vehicle's main odometer reading if Ending Odometer is higher</span>
+    </label>
+
+    <!-- Optional Actual Fuel / Energy Data -->
+    <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);">
+      <div style="margin-bottom:10px;">
+        <strong style="font-size:14px;">⛽ Actual Trip Fuel / Energy Data (Optional)</strong>
+        <div class="text-xs text-muted">Leave blank to estimate automatically from this vehicle's Fuel &amp; Energy logs (if available). Entering values here records them as <strong>Actual</strong>.</div>
+      </div>
+      <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+        <div class="form-group">
+          <label for="actual_fuel_consumed" id="lbl-actual-fuel-qty">Actual Fuel / Energy Consumed (optional)</label>
+          <input type="number" id="actual_fuel_consumed" name="actual_fuel_consumed" min="0.01" step="0.01"
+                 value="{{ form_data.get('actual_fuel_consumed', '') }}" placeholder="Leave blank for auto-estimate" />
+        </div>
+        <div class="form-group">
+          <label for="actual_fuel_cost">Actual Fuel / Energy Cost (₹, optional)</label>
+          <input type="number" id="actual_fuel_cost" name="actual_fuel_cost" min="0.01" step="0.01"
+                 value="{{ form_data.get('actual_fuel_cost', '') }}" placeholder="Leave blank for auto-estimate" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Optional Additional Trip Expenses -->
+    <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <div>
+          <strong style="font-size:14px;">💸 Other Trip Expenses (Optional)</strong>
+          <div class="text-xs text-muted">Tolls, Parking, Food, Other — synced once to Expenses (zero double-counting in Fleet TCO).</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="addExpenseRow()">＋ Add Expense</button>
+      </div>
+      <div id="trip-expenses-rows" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+
+    <div class="form-group" style="margin-top:16px;">
+      <label for="notes">Notes (optional)</label>
+      <textarea id="notes" name="notes" rows="2" placeholder="Highway route, traffic remarks…">{{ form_data.get('notes', '') }}</textarea>
+    </div>
+
+    <div class="form-actions" style="margin-top:20px;">
+      <button type="submit" class="btn btn-primary" id="btn-save-manual-trip">✓ Save Trip</button>
+      <a href="{{ url_for('trips.dashboard') }}" class="btn btn-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+
+<script id="tripExpenseCatsJson" type="application/json">{{ expense_categories | tojson }}</script>
+<script>
+  const expCats = JSON.parse(document.getElementById('tripExpenseCatsJson').textContent);
+  const vehSelect = document.getElementById('vehicle_id');
+  const startOdoInput = document.getElementById('start_odometer');
+  const endOdoInput = document.getElementById('end_odometer');
+  const startTimeInput = document.getElementById('start_time');
+  const endTimeInput = document.getElementById('end_time');
+  const previewVal = document.getElementById('distance-preview-val');
+  const durationVal = document.getElementById('duration-preview-val');
+  const previewWarn = document.getElementById('distance-preview-warn');
+  const qtyLabel = document.getElementById('lbl-actual-fuel-qty');
+
+  const unitLabels = { Petrol: 'Litres (L)', Diesel: 'Litres (L)', Hybrid: 'Litres (L)', CNG: 'Kilograms (kg)', Electric: 'Energy (kWh)' };
+
+  function updateFuelLabel() {
+    const opt = vehSelect.options[vehSelect.selectedIndex];
+    const ft = opt ? opt.dataset.fuel : '';
+    qtyLabel.textContent = ft && unitLabels[ft]
+      ? `Actual ${ft} Consumed in ${unitLabels[ft]} (optional)`
+      : 'Actual Fuel / Energy Consumed (optional)';
+  }
+
+  vehSelect.addEventListener('change', function () {
+    const opt = vehSelect.options[vehSelect.selectedIndex];
+    const odo = opt ? opt.dataset.odometer : '';
+    if (odo && startOdoInput.value === '') {
+      startOdoInput.value = parseFloat(odo).toFixed(1);
+    }
+    updateFuelLabel();
+    updatePreview();
+  });
+
+  function updatePreview() {
+    const s = parseFloat(startOdoInput.value);
+    const e = parseFloat(endOdoInput.value);
+    if (!isNaN(s) && !isNaN(e)) {
+      if (e < s) {
+        previewVal.textContent = 'Invalid';
+        previewVal.style.color = 'var(--critical)';
+        previewWarn.style.display = 'inline';
+      } else {
+        previewVal.textContent = (e - s).toFixed(1) + ' km';
+        previewVal.style.color = 'var(--teal)';
+        previewWarn.style.display = 'none';
+      }
+    } else {
+      previewVal.textContent = '—';
+      previewWarn.style.display = 'none';
+    }
+
+    const st = startTimeInput.value;
+    const et = endTimeInput.value;
+    if (st && et) {
+      const [sh, sm] = st.split(':').map(Number);
+      const [eh, em] = et.split(':').map(Number);
+      const diffMin = (eh * 60 + em) - (sh * 60 + sm);
+      if (diffMin < 0) {
+        durationVal.textContent = 'Invalid (End < Start)';
+        durationVal.style.color = 'var(--critical)';
+      } else {
+        const hrs = Math.floor(diffMin / 60);
+        const mins = diffMin % 60;
+        durationVal.textContent = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+        durationVal.style.color = 'var(--text-primary)';
+      }
+    } else {
+      durationVal.textContent = '—';
+    }
+  }
+
+  startOdoInput.addEventListener('input', updatePreview);
+  endOdoInput.addEventListener('input', updatePreview);
+  startTimeInput.addEventListener('input', updatePreview);
+  endTimeInput.addEventListener('input', updatePreview);
+  updateFuelLabel();
+  updatePreview();
+
+  function addExpenseRow() {
+    const container = document.getElementById('trip-expenses-rows');
+    const row = document.createElement('div');
+    row.style.cssText = 'display:grid;grid-template-columns:160px 140px 1fr auto;gap:8px;align-items:center;';
+
+    const sel = document.createElement('select');
+    sel.name = 'expense_category[]';
+    expCats.forEach(c => {
+      const o = document.createElement('option');
+      o.value = c;
+      o.textContent = c;
+      sel.appendChild(o);
+    });
+
+    const amt = document.createElement('input');
+    amt.type = 'number';
+    amt.name = 'expense_amount[]';
+    amt.min = '0.01';
+    amt.step = '0.01';
+    amt.placeholder = 'Amount (₹)';
+
+    const desc = document.createElement('input');
+    desc.type = 'text';
+    desc.name = 'expense_description[]';
+    desc.placeholder = 'Description (e.g. Highway Toll)';
+
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'btn btn-danger btn-sm';
+    rm.textContent = '✕';
+    rm.onclick = () => row.remove();
+
+    row.appendChild(sel);
+    row.appendChild(amt);
+    row.appendChild(desc);
+    row.appendChild(rm);
+    container.appendChild(row);
+  }
+</script>
+{% endblock %}

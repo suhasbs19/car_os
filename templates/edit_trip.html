@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Edit Trip #{{ trip.id }}{% endblock %}
+{% block page_title %}Edit Trip #{{ trip.id }}{% endblock %}
+{% block page_subtitle %}Update manual odometer readings, travel times, fuel data, and trip details{% endblock %}
+{% block header_actions %}
+<a href="{{ url_for('trips.trip_detail', trip_id=trip.id) }}" class="btn btn-secondary btn-sm">← Back to Trip</a>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:780px;">
+  <div class="card-header">
+    <div class="card-title">✏️ Edit Trip #{{ trip.id }}</div>
+    <span class="badge badge-info">{{ trip.category }}</span>
+  </div>
+
+  <form method="POST" action="{{ url_for('trips.edit_trip', trip_id=trip.id) }}" novalidate>
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="vehicle_id">Vehicle</label>
+        <select id="vehicle_id" name="vehicle_id" required>
+          {% for v in vehicles %}
+          <option value="{{ v.id }}" {% if trip.vehicle_id == v.id %}selected{% endif %}>
+            {{ v.registration_number }} – {{ v.make }} {{ v.model }} ({{ v.fuel_type }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="trip_date">Trip Date</label>
+        <input type="date" id="trip_date" name="trip_date" value="{{ trip.trip_date.isoformat() }}" required />
+      </div>
+
+      <div class="form-group">
+        <label for="start_location">Starting Location</label>
+        <input type="text" id="start_location" name="start_location" value="{{ trip.start_location }}" required />
+      </div>
+
+      <div class="form-group">
+        <label for="destination">Destination</label>
+        <input type="text" id="destination" name="destination" value="{{ trip.destination }}" required />
+      </div>
+
+      <div class="form-group">
+        <label for="start_odometer">Starting Odometer (km)</label>
+        <input type="number" id="start_odometer" name="start_odometer" min="0" step="0.1"
+               value="{{ trip.start_odometer }}" required />
+      </div>
+
+      <div class="form-group">
+        <label for="end_odometer">Ending Odometer (km)</label>
+        <input type="number" id="end_odometer" name="end_odometer" min="0" step="0.1"
+               value="{{ trip.end_odometer }}" required />
+      </div>
+
+      <div class="form-group">
+        <label for="start_time">Start Time (optional)</label>
+        <input type="time" id="start_time" name="start_time"
+               value="{{ trip.start_time.strftime('%H:%M') if trip.start_time else '' }}" />
+      </div>
+
+      <div class="form-group">
+        <label for="end_time">End Time (optional)</label>
+        <input type="time" id="end_time" name="end_time"
+               value="{{ trip.end_time.strftime('%H:%M') if trip.end_time else '' }}" />
+      </div>
+
+      <div class="form-group">
+        <label for="category">Trip Category</label>
+        <select id="category" name="category">
+          {% for c in categories %}
+          <option value="{{ c }}" {% if trip.category == c %}selected{% endif %}>{{ c }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="purpose">Trip Purpose</label>
+        <input type="text" id="purpose" name="purpose" value="{{ trip.purpose or '' }}" />
+      </div>
+
+      <div class="form-group">
+        <label for="actual_fuel_consumed">Actual Fuel/Energy Consumed (optional)</label>
+        <input type="number" id="actual_fuel_consumed" name="actual_fuel_consumed" min="0.01" step="0.01"
+               value="{{ trip.actual_fuel_consumed if trip.actual_fuel_consumed is not none else '' }}"
+               placeholder="Leave blank for auto-estimate" />
+      </div>
+
+      <div class="form-group">
+        <label for="actual_fuel_cost">Actual Fuel/Energy Cost (₹, optional)</label>
+        <input type="number" id="actual_fuel_cost" name="actual_fuel_cost" min="0.01" step="0.01"
+               value="{{ trip.actual_fuel_cost if trip.actual_fuel_cost is not none else '' }}"
+               placeholder="Leave blank for auto-estimate" />
+      </div>
+    </div>
+
+    <div class="form-group" style="margin-top:16px;">
+      <label for="notes">Notes</label>
+      <textarea id="notes" name="notes" rows="2">{{ trip.notes or '' }}</textarea>
+    </div>
+
+    <div class="form-actions" style="margin-top:20px;">
+      <button type="submit" class="btn btn-primary">✓ Save Changes</button>
+      <a href="{{ url_for('trips.trip_detail', trip_id=trip.id) }}" class="btn btn-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

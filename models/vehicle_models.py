@@ -67,6 +67,10 @@ class Vehicle(db.Model):
         "ValuationRecord", backref="vehicle", lazy="dynamic", cascade="all, delete-orphan",
         order_by="desc(ValuationRecord.valuation_date)"
     )
+    trips = db.relationship(
+        "Trip", backref="vehicle", lazy="dynamic", cascade="all, delete-orphan",
+        order_by="desc(Trip.trip_date), desc(Trip.created_at)"
+    )
 
     @property
     def latest_obd(self):
@@ -205,6 +209,7 @@ class ExpenseRecord(db.Model):
     amount = db.Column(db.Float, nullable=False)
     description = db.Column(db.Text, nullable=True)
     linked_maintenance_id = db.Column(db.Integer, nullable=True)
+    linked_trip_expense_id = db.Column(db.Integer, nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=utcnow)
 
     def __init__(self, **kwargs):
@@ -219,6 +224,7 @@ class ExpenseRecord(db.Model):
             "amount": self.amount,
             "description": self.description,
             "linked_maintenance_id": self.linked_maintenance_id,
+            "linked_trip_expense_id": self.linked_trip_expense_id,
         }
 
 
@@ -350,18 +356,180 @@ class ValuationRecord(db.Model):
         }
 
 
+class Trip(db.Model):
+    __tablename__ = "trips"
+
+    id = db.Column(db.Integer, primary_key=True)
+    vehicle_id = db.Column(db.Integer, db.ForeignKey("vehicles.id"), nullable=False, index=True)
+    trip_date = db.Column(db.Date, nullable=False, index=True)
+    start_time = db.Column(db.DateTime, nullable=True)
+    end_time = db.Column(db.DateTime, nullable=True)
+    duration_seconds = db.Column(db.Integer, nullable=True)
+    start_location = db.Column(db.String(255), nullable=False)
+    destination = db.Column(db.String(255), nullable=False)
+    start_odometer = db.Column(db.Float, nullable=False)
+    end_odometer = db.Column(db.Float, nullable=False)
+    distance_km = db.Column(db.Float, nullable=False, default=0.0)
+    purpose = db.Column(db.String(200), nullable=True)
+    category = db.Column(db.String(30), nullable=False, default="Personal")  # Personal | Business | Rental
+    notes = db.Column(db.Text, nullable=True)
+
+    # Fuel & energy consumption / cost (clearly distinguishes Actual vs Estimated)
+    fuel_type = db.Column(db.String(20), nullable=True)
+    fuel_unit = db.Column(db.String(10), nullable=True)  # L | kg | kWh
+    actual_fuel_consumed = db.Column(db.Float, nullable=True)
+    actual_fuel_cost = db.Column(db.Float, nullable=True)
+    estimated_fuel_consumed = db.Column(db.Float, nullable=True)
+    estimated_fuel_cost = db.Column(db.Float, nullable=True)
+    fuel_calculation_method = db.Column(db.String(300), nullable=True)
+    is_fuel_estimated = db.Column(db.Boolean, nullable=False, default=True)
+
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+
+    trip_expenses = db.relationship(
+        "TripExpense",
+        backref="trip",
+        lazy="dynamic",
+        cascade="all, delete-orphan",
+        order_by="asc(TripExpense.id)",
+    )
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    @property
+    def effective_fuel_consumed(self):
+        if self.actual_fuel_consumed is not None:
+            return self.actual_fuel_consumed
+        return self.estimated_fuel_consumed
+
+    @property
+    def effective_fuel_cost(self):
+        if self.actual_fuel_cost is not None:
+            return self.actual_fuel_cost
+        return self.estimated_fuel_cost
+
+    @property
+    def fuel_data_source(self) -> str:
+        if self.actual_fuel_consumed is not None or self.actual_fuel_cost is not None:
+            return "Actual"
+        if self.estimated_fuel_consumed is not None or self.estimated_fuel_cost is not None:
+            return "Estimated"
+        return "Unavailable"
+
+    @property
+    def other_expenses_total(self) -> float:
+        return round(sum(e.amount for e in self.trip_expenses.all()), 2)
+
+    @property
+    def additional_expenses_total(self) -> float:
+        return self.other_expenses_total
+
+    @property
+    def total_trip_cost(self):
+        fuel_c = self.effective_fuel_cost
+        other = self.other_expenses_total
+        if fuel_c is None and other <= 0:
+            return None
+        return round((fuel_c or 0.0) + other, 2)
+
+    @property
+    def cost_per_km(self):
+        total = self.total_trip_cost
+        if self.distance_km and self.distance_km > 0 and total is not None:
+            return round(total / self.distance_km, 2)
+        return None
+
+    @property
+    def duration_formatted(self):
+        if self.duration_seconds is None or self.duration_seconds < 0:
+            return None
+        total = int(self.duration_seconds)
+        hours, rem = divmod(total, 3600)
+        minutes, _ = divmod(rem, 60)
+        if hours > 0:
+            return f"{hours}h {minutes}m"
+        return f"{minutes}m"
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "vehicle_id": self.vehicle_id,
+            "trip_date": self.trip_date.isoformat() if self.trip_date else None,
+            "start_time": self.start_time.strftime("%H:%M") if self.start_time else None,
+            "end_time": self.end_time.strftime("%H:%M") if self.end_time else None,
+            "duration_seconds": self.duration_seconds,
+            "duration_formatted": self.duration_formatted,
+            "start_location": self.start_location,
+            "destination": self.destination,
+            "start_odometer": self.start_odometer,
+            "end_odometer": self.end_odometer,
+            "distance_km": self.distance_km,
+            "purpose": self.purpose,
+            "category": self.category,
+            "notes": self.notes,
+            "fuel_type": self.fuel_type,
+            "fuel_unit": self.fuel_unit,
+            "actual_fuel_consumed": self.actual_fuel_consumed,
+            "actual_fuel_cost": self.actual_fuel_cost,
+            "estimated_fuel_consumed": self.estimated_fuel_consumed,
+            "estimated_fuel_cost": self.estimated_fuel_cost,
+            "effective_fuel_consumed": self.effective_fuel_consumed,
+            "effective_fuel_cost": self.effective_fuel_cost,
+            "fuel_data_source": self.fuel_data_source,
+            "fuel_calculation_method": self.fuel_calculation_method,
+            "is_fuel_estimated": bool(self.is_fuel_estimated),
+            "other_expenses_total": self.other_expenses_total,
+            "total_trip_cost": self.total_trip_cost,
+            "cost_per_km": self.cost_per_km,
+            "trip_expenses": [e.to_dict() for e in self.trip_expenses.all()],
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class TripExpense(db.Model):
+    __tablename__ = "trip_expenses"
+
+    id = db.Column(db.Integer, primary_key=True)
+    trip_id = db.Column(db.Integer, db.ForeignKey("trips.id"), nullable=False, index=True)
+    vehicle_id = db.Column(db.Integer, db.ForeignKey("vehicles.id"), nullable=False, index=True)
+    expense_date = db.Column(db.Date, nullable=False)
+    category = db.Column(db.String(50), nullable=False)  # Toll | Parking | Food | Other
+    amount = db.Column(db.Float, nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    expense_record_id = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime, default=utcnow)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "trip_id": self.trip_id,
+            "vehicle_id": self.vehicle_id,
+            "expense_date": self.expense_date.isoformat() if self.expense_date else None,
+            "category": self.category,
+            "amount": self.amount,
+            "description": self.description,
+            "expense_record_id": self.expense_record_id,
+        }
+
+
 def apply_sqlite_migrations(engine):
     """
     Safely and non-destructively inspects and migrates existing SQLite tables.
-    Adds variant, transmission, original_showroom_price, and current_market_price
-    columns to the vehicles table if they are not already present.
+    Preserves all existing vehicle, maintenance, fuel, expense, and manual trip records
+    while safely removing GPS-specific tables/columns when present.
     """
     import sqlalchemy
     from sqlalchemy import inspect
 
     try:
         inspector = inspect(engine)
-        if "vehicles" in inspector.get_table_names():
+        table_names = inspector.get_table_names()
+        if "vehicles" in table_names:
             columns = [c["name"] for c in inspector.get_columns("vehicles")]
             with engine.connect() as conn:
                 if "variant" not in columns:
@@ -379,7 +547,35 @@ def apply_sqlite_migrations(engine):
                 if "current_market_price" not in columns:
                     conn.execute(sqlalchemy.text("ALTER TABLE vehicles ADD COLUMN current_market_price FLOAT;"))
                 conn.commit()
-    except Exception as e:
+        if "expense_records" in table_names:
+            exp_columns = [c["name"] for c in inspector.get_columns("expense_records")]
+            if "linked_trip_expense_id" not in exp_columns:
+                with engine.connect() as conn:
+                    conn.execute(sqlalchemy.text("ALTER TABLE expense_records ADD COLUMN linked_trip_expense_id INTEGER;"))
+                    conn.commit()
+        if "trip_route_points" in table_names:
+            with engine.connect() as conn:
+                conn.execute(sqlalchemy.text("DROP TABLE IF EXISTS trip_route_points;"))
+                conn.commit()
+        if "trips" in table_names:
+            trip_columns = [c["name"] for c in inspector.get_columns("trips")]
+            with engine.connect() as conn:
+                if "actual_fuel_consumed" not in trip_columns:
+                    conn.execute(sqlalchemy.text("ALTER TABLE trips ADD COLUMN actual_fuel_consumed FLOAT;"))
+                if "actual_fuel_cost" not in trip_columns:
+                    conn.execute(sqlalchemy.text("ALTER TABLE trips ADD COLUMN actual_fuel_cost FLOAT;"))
+                for gps_col in (
+                    "gps_distance_km",
+                    "active_segment_index",
+                    "distance_source",
+                    "recording_method",
+                    "status",
+                    "odometer_distance_km",
+                ):
+                    if gps_col in trip_columns:
+                        conn.execute(sqlalchemy.text(f"ALTER TABLE trips DROP COLUMN {gps_col};"))
+                conn.commit()
+    except Exception:
         # If in-memory or already locked, pass gracefully
         pass
 
@@ -390,3 +586,5 @@ Index("idx_fuel_vehicle_date", FuelRecord.vehicle_id, FuelRecord.date)
 Index("idx_expense_vehicle_date", ExpenseRecord.vehicle_id, ExpenseRecord.date)
 Index("idx_obd_vehicle_timestamp", OBDRecord.vehicle_id, OBDRecord.timestamp)
 Index("idx_valuation_vehicle_date", ValuationRecord.vehicle_id, ValuationRecord.valuation_date)
+Index("idx_trip_vehicle_date", Trip.vehicle_id, Trip.trip_date)
+Index("idx_trip_expense_trip", TripExpense.trip_id)

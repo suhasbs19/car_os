@@ -4,7 +4,8 @@
 {% block page_subtitle %}{{ vehicle.registration_number }} · {{ vehicle.fuel_type }} · {{ vehicle.manufacturing_year }}{% endblock %}
 
 {% block header_actions %}
-<div style="display:flex;gap:8px;">
+<div style="display:flex;gap:8px;flex-wrap:wrap;">
+  <a href="{{ url_for('trips.add_trip') }}?vehicle_id={{ vehicle.id }}" class="btn btn-secondary btn-sm">+ Trip</a>
   <a href="{{ url_for('maintenance.add_maintenance') }}?vehicle_id={{ vehicle.id }}" class="btn btn-secondary btn-sm">+ Maintenance</a>
   <a href="{{ url_for('fuel.add_fuel') }}?vehicle_id={{ vehicle.id }}" class="btn btn-secondary btn-sm">+ Fuel</a>
   <a href="{{ url_for('analytics.add_expense') }}?vehicle_id={{ vehicle.id }}" class="btn btn-secondary btn-sm">+ Expense</a>

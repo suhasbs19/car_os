@@ -321,3 +321,222 @@ function renderTriValuationChart(canvasId, vehicles, showroomPrices, marketPrice
     },
   });
 }
+
+// ── Monthly Trip Distance & Count Trend Chart ─────────────────
+function renderTripMonthlyChart(canvasId, monthlyStats) {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx) return;
+
+  if (!monthlyStats || monthlyStats.length === 0) {
+    ctx.parentElement.innerHTML = '<div class="empty-state" style="padding:32px"><div class="empty-icon">🗺️</div><p>No trip data yet</p></div>';
+    return;
+  }
+
+  const labels = monthlyStats.map(d => d.month);
+  const dists  = monthlyStats.map(d => d.distance_km);
+  const counts = monthlyStats.map(d => d.trip_count);
+
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Distance (km)',
+          data: dists,
+          backgroundColor: TEAL + '66',
+          borderColor: TEAL,
+          borderWidth: 2,
+          borderRadius: 6,
+          yAxisID: 'y',
+        },
+        {
+          type: 'line',
+          label: 'Trips',
+          data: counts,
+          borderColor: CYAN,
+          backgroundColor: CYAN + '22',
+          tension: 0.35,
+          borderWidth: 2,
+          pointRadius: 4,
+          pointBackgroundColor: CYAN,
+          yAxisID: 'y1',
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { position: 'top', labels: { usePointStyle: true } } },
+      scales: {
+        y: {
+          beginAtZero: true,
+          position: 'left',
+          grid: { color: '#1e2d4566' },
+          ticks: { callback: v => v + ' km' },
+        },
+        y1: {
+          beginAtZero: true,
+          position: 'right',
+          grid: { drawOnChartArea: false },
+          ticks: { precision: 0 },
+        },
+        x: { grid: { display: false } },
+      },
+    },
+  });
+}
+
+// ── Vehicle-Wise Trip Distance Bar Chart ──────────────────────
+function renderTripVehicleChart(canvasId, vehicleSummary) {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx) return;
+
+  const active = (vehicleSummary || []).filter(v => v.trip_count > 0);
+  if (active.length === 0) {
+    ctx.parentElement.innerHTML = '<div class="empty-state" style="padding:32px"><div class="empty-icon">🚘</div><p>No vehicle trip distance data yet</p></div>';
+    return;
+  }
+
+  const labels = active.map(v => v.registration_number);
+  const dists  = active.map(v => v.distance_km);
+
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Distance Travelled (km)',
+        data: dists,
+        backgroundColor: PALETTE.slice(0, active.length).map(c => c + '88'),
+        borderColor: PALETTE.slice(0, active.length),
+        borderWidth: 2,
+        borderRadius: 6,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      indexAxis: 'y',
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => ` ${c.parsed.x.toLocaleString('en-IN')} km` } },
+      },
+      scales: {
+        x: {
+          beginAtZero: true,
+          grid: { color: '#1e2d4566' },
+          ticks: { callback: v => v + ' km' },
+        },
+        y: { grid: { display: false } },
+      },
+    },
+  });
+}
+
+// ── Personal vs Business vs Rental Comparison Chart ───────────
+function renderTripCategoryChart(canvasId, categoryComparison) {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx || !categoryComparison) return;
+
+  const cats = Object.keys(categoryComparison);
+  const dists = cats.map(c => categoryComparison[c].distance_km || 0);
+  const total = dists.reduce((a, b) => a + b, 0);
+
+  if (total === 0) {
+    ctx.parentElement.innerHTML = '<div class="empty-state" style="padding:32px"><div class="empty-icon">🏷️</div><p>No categorized trips yet</p></div>';
+    return;
+  }
+
+  new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: cats,
+      datasets: [{
+        data: dists,
+        backgroundColor: [TEAL + 'cc', CYAN + 'cc', WARN + 'cc'],
+        borderColor: [TEAL, CYAN, WARN],
+        borderWidth: 2,
+        hoverOffset: 6,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '64%',
+      plugins: {
+        legend: { position: 'bottom', labels: { padding: 14, usePointStyle: true } },
+        tooltip: {
+          callbacks: {
+            label: c => {
+              const pct = ((c.parsed / total) * 100).toFixed(1);
+              return ` ${c.label}: ${c.parsed.toLocaleString('en-IN')} km (${pct}%)`;
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+// ── Monthly Trip Expenses Chart (Fuel vs Other Expenses) ──────
+function renderTripMonthlyExpenseChart(canvasId, monthlyStats) {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx) return;
+
+  if (!monthlyStats || monthlyStats.length === 0) {
+    ctx.parentElement.innerHTML = '<div class="empty-state" style="padding:32px"><div class="empty-icon">💸</div><p>No trip expense data yet</p></div>';
+    return;
+  }
+
+  const labels = monthlyStats.map(d => d.month);
+  const fuelCosts = monthlyStats.map(d => d.fuel_cost || 0);
+  const otherCosts = monthlyStats.map(d => d.other_expenses || 0);
+
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Fuel / Energy Cost (₹)',
+          data: fuelCosts,
+          backgroundColor: TEAL + '77',
+          borderColor: TEAL,
+          borderWidth: 1.5,
+          borderRadius: 4,
+        },
+        {
+          label: 'Other Expenses (Toll, Parking, Food) (₹)',
+          data: otherCosts,
+          backgroundColor: WARN + '77',
+          borderColor: WARN,
+          borderWidth: 1.5,
+          borderRadius: 4,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'top', labels: { usePointStyle: true } },
+        tooltip: {
+          callbacks: {
+            label: c => ` ${c.dataset.label}: ₹${c.parsed.y.toLocaleString('en-IN')}`,
+          },
+        },
+      },
+      scales: {
+        x: { stacked: true, grid: { display: false } },
+        y: {
+          stacked: true,
+          beginAtZero: true,
+          grid: { color: '#1e2d4566' },
+          ticks: { callback: v => '₹' + (v >= 1000 ? (v / 1000).toFixed(0) + 'K' : v) },
+        },
+      },
+    },
+  });
+}
